@@ -3,6 +3,7 @@ package com.cloudbees.jenkins.plugins.amazonecs.pipeline;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Logger;
 
@@ -13,7 +14,6 @@ import com.cloudbees.jenkins.plugins.amazonecs.ECSTaskTemplate;
 
 import hudson.Extension;
 import hudson.ExtensionList;
-import hudson.util.CopyOnWriteMap;
 
 /**
  * A map of {@link ECSCloud} -&gt; List of {@link ECSTaskTemplate} instances.
@@ -30,7 +30,16 @@ public class TaskTemplateMap {
     /**
      * List of Task Templates indexed by cloud name
      */
-    private Map<String, List<ECSTaskTemplate>> map = new CopyOnWriteMap.Hash<>();
+    private final Map<String, List<ECSTaskTemplate>> map;
+
+    public TaskTemplateMap() {
+        this(new ConcurrentHashMap<>());
+    }
+
+    // Visible for testing: lets a test observe map access to force a specific interleaving.
+    TaskTemplateMap(@Nonnull ConcurrentHashMap<String, List<ECSTaskTemplate>> map) {
+        this.map = map;
+    }
 
     /**
      * Returns a read-only view of the templates available for the corresponding cloud instance.
@@ -53,9 +62,8 @@ public class TaskTemplateMap {
      * @param TaskTemplate The pod template to add.
      */
     public void addTemplate(@Nonnull ECSCloud cloud, @Nonnull ECSTaskTemplate TaskTemplate) {
-        List<ECSTaskTemplate> list = getOrCreateTemplateList(cloud);
-        list.add(TaskTemplate);
-        map.put(cloud.name, list);
+        // computeIfAbsent is atomic on ConcurrentHashMap, so concurrent first adds for a cloud share one list.
+        map.computeIfAbsent(cloud.name, k -> new CopyOnWriteArrayList<>()).add(TaskTemplate);
     }
 
     public void removeTemplate(@Nonnull ECSCloud cloud, @Nonnull ECSTaskTemplate TaskTemplate) {
