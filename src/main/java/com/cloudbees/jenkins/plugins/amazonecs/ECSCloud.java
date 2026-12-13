@@ -36,6 +36,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 
 import javax.annotation.CheckForNull;
 import javax.annotation.Nonnull;
@@ -76,6 +77,9 @@ import jenkins.model.JenkinsLocationConfiguration;
 public class ECSCloud extends Cloud {
 
     private static final Logger LOGGER = Logger.getLogger(ECSCloud.class.getName());
+
+    /** Characters that {@link Jenkins#checkGoodName(String)} rejects, plus whitespace and quotes from label expressions. */
+    private static final Pattern UNSAFE_NODE_NAME_CHARACTERS = Pattern.compile("[?*/\\\\%!@#$^&|<>\\[\\]:;\\s\"'()]+");
 
     private List<ECSTaskTemplate> templates;
     private final String credentialsId;
@@ -287,7 +291,7 @@ public class ECSCloud extends Cloud {
             final ECSTaskTemplate merged = template.merge(getTemplate(parentLabel));
 
             for (int i = 1; i <= excessWorkload; i++) {
-                String agentName = name + "-" + label.getName() + "-" + RandomStringUtils.random(5, "bcdfghjklmnpqrstvwxz0123456789");
+                String agentName = name + "-" + toNodeNamePart(label) + "-" + RandomStringUtils.random(5, "bcdfghjklmnpqrstvwxz0123456789");
                 LOGGER.log(Level.INFO, "Will provision {0}, for label: {1}", new Object[]{agentName, label} );
                 result.add(
                         new NodeProvisioner.PlannedNode(
@@ -302,6 +306,15 @@ public class ECSCloud extends Cloud {
         }
         return result.isEmpty() ? Collections.emptyList() : result;
 
+    }
+
+    /**
+     * Returns the name of the label in a form that is allowed in a node name. A label expression such as
+     * {@code foo && bar} contains characters that {@link Jenkins#checkGoodName(String)} rejects, so the node
+     * could never be added.
+     */
+    static String toNodeNamePart(Label label) {
+        return UNSAFE_NODE_NAME_CHARACTERS.matcher(label.getName()).replaceAll("_");
     }
 
     public int getSlaveTimeoutInSeconds() {

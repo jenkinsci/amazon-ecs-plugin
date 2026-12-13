@@ -2,6 +2,7 @@ package com.cloudbees.jenkins.plugins.amazonecs;
 
 
 import com.amazonaws.services.ecs.model.TaskDefinition;
+import hudson.model.Label;
 import hudson.model.labels.LabelAtom;
 import hudson.slaves.NodeProvisioner.PlannedNode;
 import static junit.framework.TestCase.assertEquals;
@@ -9,6 +10,7 @@ import static junit.framework.TestCase.assertTrue;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import jenkins.model.Jenkins;
 import org.jvnet.hudson.test.JenkinsRule;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -43,6 +45,35 @@ public class ECSCloudTest {
         Collection<PlannedNode> plannedNodes = sut.provision(new LabelAtom("label"), 1);
 
         Assert.assertEquals(1, plannedNodes.size());
+    }
+
+    @Test
+    public void provision_labelExpression_usesAValidNodeName() throws Exception {
+
+        List<ECSTaskTemplate> templates = new ArrayList<>();
+        templates.add(getTaskTemplate("my-template","foo bar"));
+
+        ECSCloud sut = new ECSCloud("mycloud", "", "", "mycluster");
+        sut.setTemplates(templates);
+        sut.setRegionName("eu-west-1");
+        sut.setNumExecutors(1);
+        sut.setJenkinsUrl("http://jenkins.local");
+        sut.setSlaveTimeoutInSeconds(5);
+        sut.setRetentionTimeout(5);
+        // as from agent { label "foo && bar" }; Jenkins.addNode rejects '&' in a node name
+        Collection<PlannedNode> plannedNodes = sut.provision(Label.parseExpression("foo && bar"), 1);
+
+        Assert.assertEquals(1, plannedNodes.size());
+        String nodeName = plannedNodes.iterator().next().displayName;
+        Jenkins.checkGoodName(nodeName);
+        assertTrue(nodeName, nodeName.startsWith("mycloud-foo_bar-"));
+    }
+
+    @Test
+    public void toNodeNamePart_keepsPlainLabelsUnchanged() {
+        assertEquals("label", ECSCloud.toNodeNamePart(new LabelAtom("label")));
+        assertEquals("linux-x86_64.v2", ECSCloud.toNodeNamePart(new LabelAtom("linux-x86_64.v2")));
+        assertEquals("_a_b_c", ECSCloud.toNodeNamePart(Label.parseExpression("(a || !b) && c")));
     }
 
     @Test
